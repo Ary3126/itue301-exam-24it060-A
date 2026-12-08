@@ -12,7 +12,7 @@ async function seed() {
 
   const users = [
     {
-      name: 'Aarav Customer',
+      name: 'Ary Patel',
       email: 'customer@swiftparcel.com',
       password: passwordHash,
       phone: '9876543210',

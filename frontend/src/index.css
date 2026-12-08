@@ -375,29 +375,65 @@ select:focus {
   white-space: nowrap;
 }
 
-.status-booked {
+.badge-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.express-tag {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  letter-spacing: 0.04em;
+}
+
+.badge-blue {
   background: #dbeafe;
   color: #1e40af;
 }
 
-.status-in-transit {
-  background: #fef3c7;
-  color: #92400e;
+.badge-orange {
+  background: #ffedd5;
+  color: #c2410c;
 }
 
-.status-out-for-delivery {
+.badge-purple {
   background: #ede9fe;
-  color: #5b21b6;
+  color: #6d28d9;
 }
 
-.status-delivered {
-  background: #d1fae5;
-  color: #065f46;
+.badge-green {
+  background: #dcfce7;
+  color: #15803d;
 }
 
-.status-cancelled {
-  background: #fee2e2;
-  color: #991b1b;
+.badge-grey {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.estimate-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  font-size: 1rem;
+}
+
+.agent-card-wrapper {
+  display: flex;
+  flex-direction: column;
+}
+
+.mt-half {
+  margin-top: 0.5rem;
 }
 
 .parcel-details-grid {

@@ -234,3 +234,13 @@ Command: `cd backend && npm test` (`node --test tests/api.test.js`)
 | 8 | Atomic agent status update & `409 Conflict` on stale concurrent/invalid transitions | PASS |
 
 **Summary:** 8 passed, 0 failed (`duration_ms: 2315.90`).
+
+
+---
+
+## Task 1 Completion — React Component Architecture, Routing and State
+- **Report:** [report/task-1.md](report/task-1.md)
+- **Routes Implemented:** `/` (`LoginPage`), `/book` (`BookParcelPage`), `/my-parcels` (`MyParcelsPage`), `/agent` (`AgentPanel` lazy-loaded, `agent` role required).
+- **Key Components:** `ParcelCard` (presentational with colour-mapped status pills, `EXPRESS` badge, conditional `Cancel` button), `NavBar` (`Link` navigation), `ProtectedRoute`, and `AuthContext` (`{ customer, token, role }`).
+- **Build Verification:** `cd frontend && npm run build` succeeded in `2.12s` with `dist/assets/AgentPanel-CcYZYLpb.js` (`1252` bytes) emitted as a separate chunk.
+- **Runtime Verification:** Live frontend (`http://localhost:5173/` -> `200 OK`) and live login API (`POST /api/v1/auth/login` -> `200 OK` with JWT for `customer`, `agent`, and `admin` roles) verified; Chrome DevTools UI automation was skipped because remote debugging was not enabled on Chrome.

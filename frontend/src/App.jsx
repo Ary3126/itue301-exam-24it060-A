@@ -1,29 +1,29 @@
 import React, { Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import Navbar from './components/Navbar';
+import NavBar from './components/NavBar';
 import ProtectedRoute from './components/ProtectedRoute';
-import Login from './pages/Login';
-import BookParcel from './pages/BookParcel';
-import MyParcels from './pages/MyParcels';
+import LoginPage from './pages/LoginPage';
+import BookParcelPage from './pages/BookParcelPage';
+import MyParcelsPage from './pages/MyParcelsPage';
 
-// TASK 1: Lazy-loaded Agent Panel.
-// Vite splits AgentPanel into a separate JS chunk loaded only when /agent is visited.
+// TASK 1: Lazy-loaded AgentPanel.
+// Dynamically imported so Vite emits a separate production JS chunk for /agent.
 const AgentPanel = React.lazy(() => import('./pages/AgentPanel'));
 
-// TASK 1: Client-side routing and protected pages.
+// TASK 1: Client-side routing.
 export default function App() {
   return (
     <div className="app-shell">
-      <Navbar />
+      <NavBar />
       <main className="main-content">
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<LoginPage />} />
 
           <Route
-            path="/book-parcel"
+            path="/book"
             element={
               <ProtectedRoute>
-                <BookParcel />
+                <BookParcelPage />
               </ProtectedRoute>
             }
           />
@@ -32,7 +32,7 @@ export default function App() {
             path="/my-parcels"
             element={
               <ProtectedRoute>
-                <MyParcels />
+                <MyParcelsPage />
               </ProtectedRoute>
             }
           />
@@ -40,16 +40,17 @@ export default function App() {
           <Route
             path="/agent"
             element={
-              <ProtectedRoute allowedRoles={['agent']}>
-                <Suspense fallback={<div className="container loading-state">Loading Agent Panel...</div>}>
+              <ProtectedRoute requiredRole="agent">
+                <Suspense
+                  fallback={<div className="container loading-state">Loading Agent Panel...</div>}
+                >
                   <AgentPanel />
                 </Suspense>
               </ProtectedRoute>
             }
           />
 
-          <Route path="/" element={<Navigate to="/my-parcels" replace />} />
-          <Route path="*" element={<Navigate to="/my-parcels" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>

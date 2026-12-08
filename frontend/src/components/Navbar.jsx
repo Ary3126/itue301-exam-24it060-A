@@ -1,52 +1,52 @@
 import React from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-// TASK 1: Navigation bar component.
-// Displays role-aware links and current user session status.
-export default function Navbar() {
-  const { isAuthenticated, user, logout } = useAuth();
+// TASK 1: Reusable NavBar component using React Router Link (no full-page reloads).
+// Displays role-based navigation links and logout button when authenticated.
+export default function NavBar() {
+  const { token, customer, role, logout } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = () => {
     logout();
-    navigate('/login');
+    navigate('/');
   };
 
   return (
     <header className="navbar">
       <div className="navbar-inner">
-        <Link to="/" className="brand">
+        <Link to={token ? '/my-parcels' : '/'} className="brand">
           <span className="brand-badge">SP</span>
           <span>SwiftParcel</span>
         </Link>
 
         <nav className="nav-links">
-          {isAuthenticated ? (
+          {token ? (
             <>
-              <NavLink to="/book-parcel" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+              <Link to="/book" className="nav-link">
                 Book Parcel
-              </NavLink>
-              <NavLink to="/my-parcels" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+              </Link>
+              <Link to="/my-parcels" className="nav-link">
                 My Parcels
-              </NavLink>
-              {user?.role === 'agent' && (
-                <NavLink to="/agent" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+              </Link>
+              {role === 'agent' && (
+                <Link to="/agent" className="nav-link">
                   Agent Panel
-                </NavLink>
+                </Link>
               )}
               <div className="user-pill">
-                <span className="user-name">{user?.name}</span>
-                <span className={`role-tag role-${user?.role}`}>{user?.role}</span>
+                <span className="user-name">{customer?.name || customer?.email}</span>
+                <span className={`role-tag role-${role}`}>{role}</span>
               </div>
               <button type="button" className="btn btn-outline btn-sm" onClick={handleLogout}>
                 Logout
               </button>
             </>
           ) : (
-            <NavLink to="/login" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+            <Link to="/" className="nav-link">
               Login
-            </NavLink>
+            </Link>
           )}
         </nav>
       </div>

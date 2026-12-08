@@ -1,75 +1,56 @@
 import React, { createContext, useContext, useState } from 'react';
-import { authAPI } from '../services/api';
 
-// TASK 1: Global authentication state.
-// Provides user info, JWT token, login/register/logout actions across the React app.
+// TASK 1: Global authentication state using Context API.
+// Maintains { customer, token, role } in React state and exposes login() and logout().
 const AuthContext = createContext(null);
 
-function readStoredUser() {
+function getInitialAuthState() {
   try {
-    const raw = localStorage.getItem('swiftparcel_user');
-    return raw ? JSON.parse(raw) : null;
+    const saved = localStorage.getItem('swiftparcel_auth');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      return {
+        customer: parsed.customer || null,
+        token: parsed.token || null,
+        role: parsed.role || null,
+      };
+    }
   } catch {
-    return null;
+    // Ignore malformed storage
   }
+  return { customer: null, token: null, role: null };
 }
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(readStoredUser);
-  const [token, setToken] = useState(() => localStorage.getItem('swiftparcel_token'));
-  const [loading, setLoading] = useState(false);
-
-  const persistSession = (nextToken, nextUser) => {
-    localStorage.setItem('swiftparcel_token', nextToken);
-    localStorage.setItem('swiftparcel_user', JSON.stringify(nextUser));
-    setToken(nextToken);
-    setUser(nextUser);
-  };
+  const [auth, setAuth] = useState(getInitialAuthState);
 
   /**
-   * Logs in a user against POST /api/v1/auth/login and stores the JWT + user role.
+   * Stores authenticated user, JWT token, and role in global state.
    */
-  const login = async (email, password) => {
-    setLoading(true);
-    try {
-      const response = await authAPI.login({ email, password });
-      const { token: jwtToken, user: userData } = response.data;
-      persistSession(jwtToken, userData);
-      return userData;
-    } finally {
-      setLoading(false);
+  const login = ({ customer, token, role }) => {
+    const nextState = { customer, token, role };
+    setAuth(nextState);
+    localStorage.setItem('swiftparcel_auth', JSON.stringify(nextState));
+    if (token) {
+      localStorage.setItem('swiftparcel_token', token);
     }
   };
 
   /**
-   * Registers a new customer against POST /api/v1/auth/register.
+   * Clears authentication state for unauthenticated users.
    */
-  const register = async (formData) => {
-    setLoading(true);
-    try {
-      const response = await authAPI.register(formData);
-      const { token: jwtToken, user: userData } = response.data;
-      persistSession(jwtToken, userData);
-      return userData;
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const logout = () => {
+    setAuth({ customer: null, token: null, role: null });
+    localStorage.removeItem('swiftparcel_auth');
     localStorage.removeItem('swiftparcel_token');
-    localStorage.removeItem('swiftparcel_user');
-    setToken(null);
-    setUser(null);
   };
 
   const value = {
-    user,
-    token,
-    loading,
-    isAuthenticated: Boolean(token && user),
+    customer: auth.customer,
+    token: auth.token,
+    role: auth.role,
+    isAuthenticated: Boolean(auth.token),
     login,
-    register,
     logout,
   };
 
@@ -77,9 +58,9 @@ export function AuthProvider({ children }) {
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used inside an AuthProvider');
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
   }
-  return ctx;
+  return context;
 }
