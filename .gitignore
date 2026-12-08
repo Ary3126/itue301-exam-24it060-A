@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+backend/.env
+frontend/.env
+frontend/.env.local

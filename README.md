@@ -1,1 +1,236 @@
-# itue301-exam-24it060-A
+# SwiftParcel — Courier Booking & Tracking System
+**ITUE301 – SET A – Full Stack Practical Examination**
+
+## 1. Project Overview
+SwiftParcel is a full-stack courier booking, tracking, and dispatch management system. It replaces manual phone bookings and spreadsheet tracking with:
+- Role-based customer, delivery agent, and admin authentication (JWT + bcryptjs).
+- Backend-enforced parcel charge calculation and unique tracking ID generation.
+- Concurrency-safe atomic parcel status updates for delivery agents.
+- In-memory caching (`node-cache`) for high-frequency hub listings.
+- Asynchronous in-process background logging/notification using Node.js `EventEmitter`.
+- A responsive React + Vite frontend with a lazy-loaded `AgentPanel` chunk.
+
+---
+
+## 2. Technology Stack
+- **Frontend:** React 19, Vite 6, React Router DOM 7, Axios, React Context API, `React.lazy` & `Suspense`, CSS
+- **Backend:** Node.js, Express.js 5, MongoDB, Mongoose 9, `jsonwebtoken`, `bcryptjs`, `dotenv`, `cors`, `node-cache`, Node.js `events` (`EventEmitter`)
+- **Testing & Build:** Node.js `node:test` + `supertest`, Vite production bundler
+
+---
+
+## 3. Folder Structure
+```text
+c:\itue301-exam-24it060-A\
+├── backend/
+│   ├── config/
+│   │   └── db.js
+│   ├── controllers/
+│   │   ├── authController.js
+│   │   ├── hubController.js
+│   │   └── parcelController.js
+│   ├── middleware/
+│   │   ├── authGuard.js
+│   │   ├── authorize.js
+│   │   ├── errorHandler.js
+│   │   └── requestLogger.js
+│   ├── models/
+│   │   ├── Customer.js
+│   │   ├── Hub.js
+│   │   └── Parcel.js
+│   ├── routes/
+│   │   ├── authRoutes.js
+│   │   ├── hubRoutes.js
+│   │   └── parcelRoutes.js
+│   ├── services/
+│   │   ├── cacheService.js
+│   │   ├── chargeService.js
+│   │   └── eventService.js
+│   ├── tests/
+│   │   └── api.test.js
+│   ├── .env.example
+│   ├── .gitignore
+│   ├── package.json
+│   └── server.js
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── Navbar.jsx
+│   │   │   ├── ParcelCard.jsx
+│   │   │   └── ProtectedRoute.jsx
+│   │   ├── context/
+│   │   │   └── AuthContext.jsx
+│   │   ├── pages/
+│   │   │   ├── AgentPanel.jsx
+│   │   │   ├── BookParcel.jsx
+│   │   │   ├── Login.jsx
+│   │   │   └── MyParcels.jsx
+│   │   ├── services/
+│   │   │   └── api.js
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   └── main.jsx
+│   ├── .gitignore
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+├── .env.example
+├── .gitignore
+└── README.md
+```
+
+---
+
+## 4. Installation Instructions
+```bash
+# Backend dependencies
+cd backend
+npm install
+
+# Frontend dependencies
+cd ../frontend
+npm install
+```
+
+---
+
+## 5. MongoDB Configuration
+Ensure MongoDB is running locally on `127.0.0.1:27017` (default service `MongoDB` on Windows). The application uses database `swiftparcel` (and `swiftparcel_test` during automated tests).
+
+---
+
+## 6. Environment Setup
+Copy `.env.example` to `backend/.env` and set a secure `JWT_SECRET`:
+```env
+PORT=5000
+MONGO_URI=mongodb://127.0.0.1:27017/swiftparcel
+JWT_SECRET=replace_with_a_secure_secret
+```
+`backend/.env` is excluded via `.gitignore` and never exposed to the React frontend.
+
+---
+
+## 7. Frontend Run Command
+```bash
+cd frontend
+npm run dev
+```
+Production build:
+```bash
+cd frontend
+npm run build
+```
+
+---
+
+## 8. Backend Run Command
+```bash
+cd backend
+npm run dev      # Development with nodemon
+# or
+npm start        # Production start
+```
+
+---
+
+## 9. API Endpoint Table
+Base path: `/api/v1`
+
+| Method | Endpoint | Auth / Role | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/auth/register` | Public | Register user with `bcryptjs` hashed password & return JWT |
+| `POST` | `/api/v1/auth/login` | Public | Verify credentials & return JWT + user role |
+| `GET` | `/api/v1/hubs` | Public | List all hubs (cached with `node-cache`, 60s TTL) |
+| `POST` | `/api/v1/hubs` | `authGuard` + `admin` | Create a new hub & invalidate hub cache |
+| `PATCH` | `/api/v1/hubs/:id` | `authGuard` + `admin` | Update hub & invalidate hub cache |
+| `POST` | `/api/v1/parcels` | `authGuard` | Book parcel, compute backend charge, emit `parcelBooked` |
+| `GET` | `/api/v1/parcels/my` | `authGuard` | List parcels belonging only to logged-in user |
+| `GET` | `/api/v1/parcels/:trackingId` | `authGuard` | Track parcel by ID (owner or agent/admin) |
+| `GET` | `/api/v1/parcels` | `authGuard` + `agent`/`admin` | List all parcels for delivery dispatch |
+| `PATCH` | `/api/v1/parcels/:id/status` | `authGuard` + `agent`/`admin` | Atomic status update with transition & conflict (`409`) check |
+
+---
+
+## 10. Database Collection Details
+Explicit Mongoose collection names are configured so MongoDB creates exact names without pluralization:
+- **`Customer`**: `name`, `email` (unique, validated), `password` (bcrypt hash, `select: false`), `phone`, `role` (`customer` | `agent` | `admin`)
+- **`Hub`**: `name`, `city`, `pincode` (6-digit regex), `isOperational` (Boolean)
+- **`Parcel`**: `trackingId` (unique), `customerId` (ref `Customer`), `originHubId` (ref `Hub`), `destinationCity`, `weightKg` (> 0), `serviceType` (`standard` | `express`), `charge` (>= 0), `status` (`booked` | `in-transit` | `out-for-delivery` | `delivered` | `cancelled`)
+
+---
+
+## 11. Charge Formula
+Implemented in `backend/services/chargeService.js`:
+- `Base charge = ₹50 + (₹20 × weightKg)`
+- If `serviceType === 'express'`, multiply by `1.5`
+- Round to nearest rupee (`Math.round`)
+- Example (`2 kg express`): `(50 + 20 × 2) × 1.5 = ₹135`
+- The backend always computes `charge` and ignores any client-submitted amount.
+
+---
+
+## 12. Authentication Explanation
+1. **Password Hashing:** `authController.register` hashes passwords with `bcryptjs` (10 salt rounds) before saving to `Customer`.
+2. **JWT Issuance:** `authController.login` verifies the password via `bcrypt.compare` and signs a 1-day JWT containing `{ id, email, name, role }`.
+3. **Middleware Enforcement:** `authGuard` extracts `Authorization: Bearer <token>`, verifies it with `JWT_SECRET`, and sets `req.user`. `authorize(...roles)` checks `req.user.role` and returns `403` for unauthorized roles.
+4. **Frontend Protection:** `AuthContext` stores session state and `ProtectedRoute` guards `/book-parcel`, `/my-parcels`, and `/agent` (`allowedRoles={['agent']}`).
+
+---
+
+## 13. Caching Explanation & Measurement Table
+`GET /api/v1/hubs` uses `node-cache` (`stdTTL: 60` seconds) in `backend/services/cacheService.js`.
+- On **Cache Miss**, hubs are queried from MongoDB, stored in memory under `hubs:all`, and returned with `source: 'database'`.
+- On **Cache Hit**, hubs are returned directly from RAM (`source: 'cache'`), avoiding MongoDB round-trips.
+- On `POST /api/v1/hubs` or `PATCH /api/v1/hubs/:id`, `delCache('hubs:all')` invalidates stale cache entries.
+
+### Actual Measured Results (`npm test` run against local MongoDB)
+| Request | Source | Handler Time (ms) | Total HTTP Time (ms) |
+| :--- | :--- | :--- | :--- |
+| 1st `GET /api/v1/hubs` (Cold) | `database` (CACHE MISS) | `3.536 ms` | `4.27 ms` |
+| 2nd `GET /api/v1/hubs` (Warm) | `cache` (CACHE HIT) | `0.182 ms` | `0.59 ms` |
+| 3rd `GET /api/v1/hubs` (Warm) | `cache` (CACHE HIT) | `0.048 ms` | `0.53 ms` |
+| 4th `GET /api/v1/hubs` (Post-`POST /hubs` invalidation) | `database` (CACHE MISS) | `1.549 ms` | `1.89 ms` |
+
+Caching eliminates repeated database queries and BSON deserialization, reducing handler latency from `3.536 ms` to `0.048–0.182 ms`.
+
+---
+
+## 14. EventEmitter Explanation
+`backend/services/eventService.js` extends Node.js's built-in `events.EventEmitter`.
+- When a parcel is booked, `parcelController.bookParcel` calls `parcelEvents.emit('parcelBooked', ...)`.
+- The registered listener schedules background logging via `setImmediate(...)` with ISO timestamps so the HTTP `201` response is never blocked.
+- An `'error'` listener catches any listener failures safely.
+- *Scope note:* `EventEmitter` is an in-process asynchronous event bus, not a durable distributed message queue.
+
+---
+
+## 15. Lazy-Loading Evidence
+In `frontend/src/App.jsx`, `AgentPanel` is loaded dynamically with `React.lazy(() => import('./pages/AgentPanel'))` inside `<Suspense>`.
+
+Actual `npm run build` (`vite build`) output:
+```text
+dist/index.html                       0.43 kB │ gzip:   0.29 kB
+dist/assets/index-DNSekeAH.css        5.40 kB │ gzip:   1.73 kB
+dist/assets/AgentPanel-RcgOpke4.js    2.21 kB │ gzip:   1.00 kB
+dist/assets/index-DjPSGkyA.js       338.80 kB │ gzip: 110.24 kB
+✓ built in 2.24s
+```
+`AgentPanel` is emitted as a separate JS chunk (`AgentPanel-RcgOpke4.js`) and is only downloaded when an agent navigates to `/agent`.
+
+---
+
+## 16. Testing Results
+Command: `cd backend && npm test` (`node --test tests/api.test.js`)
+
+| # | Test Case | Result |
+| :--- | :--- | :--- |
+| 1 | Exact MongoDB collection names (`Customer`, `Hub`, `Parcel`) | PASS |
+| 2 | Charge calculation formula (`2 kg express = ₹135`, `3 kg standard = ₹110`) | PASS |
+| 3 | Password hashing (`bcryptjs`) & JWT login | PASS |
+| 4 | `authGuard` (`401`) & `authorize` (`403`) enforcement | PASS |
+| 5 | Hub creation, `node-cache` HIT/MISS, and cache invalidation | PASS |
+| 6 | Parcel booking backend charge calculation & `EventEmitter` async log | PASS |
+| 7 | Private parcel isolation (`GET /parcels/my` & `403` on other customer's tracking ID) | PASS |
+| 8 | Atomic agent status update & `409 Conflict` on stale concurrent/invalid transitions | PASS |
+
+**Summary:** 8 passed, 0 failed (`duration_ms: 2315.90`).
