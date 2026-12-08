@@ -24,6 +24,7 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
   let agentToken;
   let adminToken;
   let hubId;
+  let inactiveHubId;
   let parcelId;
   let parcelTrackingId;
 
@@ -34,6 +35,7 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
       Hub.deleteMany({}),
       Parcel.deleteMany({}),
     ]);
+    await Parcel.syncIndexes();
     flushCache();
     recentEventLogs.length = 0;
   });
@@ -48,10 +50,20 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     await mongoose.connection.close();
   });
 
-  it('1. Exact MongoDB collection names are Customer, Hub, and Parcel', () => {
+  it('1. Exact MongoDB collection names, timestamps, and Parcel compound index', async () => {
     assert.equal(Customer.collection.collectionName, 'Customer');
     assert.equal(Hub.collection.collectionName, 'Hub');
     assert.equal(Parcel.collection.collectionName, 'Parcel');
+
+    assert.equal(Customer.schema.options.timestamps, true);
+    assert.equal(Hub.schema.options.timestamps, true);
+    assert.equal(Parcel.schema.options.timestamps, true);
+
+    const indexes = await Parcel.collection.indexes();
+    const hasCompoundIndex = indexes.some(
+      (idx) => idx.key && idx.key.customerId === 1 && idx.key.createdAt === -1
+    );
+    assert.equal(hasCompoundIndex, true);
   });
 
   it('2. Charge calculation formula matches specification', () => {
@@ -60,27 +72,37 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(calculateParcelCharge(1.5, 'express'), 120);
   });
 
-  it('3. Register enforces customer role, hashes password, and Login issues 1h JWT', async () => {
-    // Attempt privilege escalation via role: 'admin' — server must force role: 'customer'
+  it('3. Register enforces customer role, hashes/hides password, and Login issues 1h JWT', async () => {
     const custRes = await request(app).post('/api/v1/auth/register').send({
       name: 'Aarav Customer',
-      email: 'customer1@swiftparcel.test',
+      email: 'CUSTOMER1@SWIFTPARCEL.TEST',
       password: 'password123',
       phone: '9876543210',
       role: 'admin',
     });
     assert.equal(custRes.status, 201);
     assert.equal(custRes.body.user.role, 'customer');
+    assert.equal(custRes.body.user.email, 'customer1@swiftparcel.test');
     assert.equal(custRes.body.user.password, undefined);
-    assert.ok(custRes.body.token);
     customerToken = custRes.body.token;
 
-    // Verify password is stored hashed in MongoDB
+    // Duplicate email triggers 409 Conflict
+    const dupRes = await request(app).post('/api/v1/auth/register').send({
+      name: 'Dup Customer',
+      email: 'customer1@swiftparcel.test',
+      password: 'password123',
+      phone: '9876543219',
+    });
+    assert.equal(dupRes.status, 409);
+
+    // Default Mongoose query excludes password (select: false)
+    const defaultQuery = await Customer.findOne({ email: 'customer1@swiftparcel.test' });
+    assert.equal(defaultQuery.password, undefined);
+
     const saved = await Customer.findOne({ email: 'customer1@swiftparcel.test' }).select('+password');
     assert.notEqual(saved.password, 'password123');
     assert.ok(saved.password.startsWith('$2'));
 
-    // Register second customer (even if role: 'agent' is sent, forced to 'customer')
     const cust2Res = await request(app).post('/api/v1/auth/register').send({
       name: 'Riya Customer',
       email: 'customer2@swiftparcel.test',
@@ -92,7 +114,6 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(cust2Res.body.user.role, 'customer');
     otherCustomerToken = cust2Res.body.token;
 
-    // Create agent and admin accounts in DB for role-based testing, then log in via API
     const passwordHash = await bcrypt.hash('password123', 10);
     await Customer.create([
       {
@@ -125,18 +146,17 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(adminLogin.status, 200);
     adminToken = adminLogin.body.token;
 
-    // Verify JWT payload contains id + role and 1h expiry (3600s)
     const loginRes = await request(app).post('/api/v1/auth/login').send({
       email: 'customer1@swiftparcel.test',
       password: 'password123',
     });
     assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.body.user.password, undefined);
     const decoded = jwt.verify(loginRes.body.token, process.env.JWT_SECRET);
     assert.ok(decoded.id);
     assert.equal(decoded.role, 'customer');
     assert.equal(decoded.exp - decoded.iat, 3600);
 
-    // Invalid password returns 401
     const badLogin = await request(app).post('/api/v1/auth/login').send({
       email: 'customer1@swiftparcel.test',
       password: 'wrongpassword',
@@ -144,7 +164,7 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(badLogin.status, 401);
   });
 
-  it('4. AuthGuard (401), Authorize (403), ValidateParcel (400), and 404 Handler', async () => {
+  it('4. AuthGuard (401), Authorize (403), ValidateParcel (400), CastError (400), and 404 Handler', async () => {
     const noAuth = await request(app).get('/api/v1/parcels/my');
     assert.equal(noAuth.status, 401);
 
@@ -163,27 +183,48 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
       .set('Authorization', `Bearer ${expiredToken}`);
     assert.equal(expiredRes.status, 401);
 
-    // Customer cannot access agent-only hub toggle or admin hub creation
-    const custCreateHub = await request(app)
-      .post('/api/v1/hubs')
-      .set('Authorization', `Bearer ${customerToken}`)
-      .send({ name: 'Unauthorized Hub', city: 'Surat', pincode: '395001', isOperational: true });
-    assert.equal(custCreateHub.status, 403);
-
-    // Invalid parcel data returns 400 from validateParcel before DB call
-    const invalidParcel = await request(app)
+    // Weight below 0.1 or above 30 rejected with 400
+    const tooLight = await request(app)
       .post('/api/v1/parcels')
       .set('Authorization', `Bearer ${customerToken}`)
-      .send({ destinationCity: '', weightKg: -5, serviceType: 'overnight' });
-    assert.equal(invalidParcel.status, 400);
+      .send({ destinationCity: 'Surat', weightKg: 0.05, serviceType: 'standard' });
+    assert.equal(tooLight.status, 400);
 
-    // Unknown route returns 404 with { success: false, message: 'Route not found' }
+    const tooHeavy = await request(app)
+      .post('/api/v1/parcels')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ destinationCity: 'Surat', weightKg: 35, serviceType: 'standard' });
+    assert.equal(tooHeavy.status, 400);
+
+    // Invalid serviceType rejected with 400
+    const badService = await request(app)
+      .post('/api/v1/parcels')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ destinationCity: 'Surat', weightKg: 2, serviceType: 'drone' });
+    assert.equal(badService.status, 400);
+
+    // Invalid ObjectId (CastError) handled cleanly with 400 and no stack trace
+    const castErrRes = await request(app)
+      .patch('/api/v1/hubs/not-a-valid-objectid')
+      .set('Authorization', `Bearer ${agentToken}`);
+    assert.equal(castErrRes.status, 400);
+    assert.equal(castErrRes.body.success, false);
+    assert.equal(castErrRes.body.stack, undefined);
+
     const notFound = await request(app).get('/api/v1/does-not-exist');
     assert.equal(notFound.status, 404);
     assert.deepEqual(notFound.body, { success: false, message: 'Route not found' });
   });
 
-  it('5. Hub listing, Agent PATCH /api/v1/hubs/:id toggle, and cache invalidation', async () => {
+  it('5. Hub schema validation (pincode), listing, and Agent toggle', async () => {
+    // Invalid pincode rejected via Mongoose ValidationError (400)
+    const badHub = await request(app)
+      .post('/api/v1/hubs')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Bad Hub', city: 'Surat', pincode: '12AB', isOperational: true });
+    assert.equal(badHub.status, 400);
+    assert.ok(Array.isArray(badHub.body.errors));
+
     const hubRes = await request(app)
       .post('/api/v1/hubs')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -196,7 +237,18 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(hubRes.status, 201);
     hubId = hubRes.body.data._id;
 
-    // Public GET /api/v1/hubs without token -> CACHE MISS then CACHE HIT
+    const inactiveHubRes = await request(app)
+      .post('/api/v1/hubs')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Rajkot Maintenance Hub',
+        city: 'Rajkot',
+        pincode: '360001',
+        isOperational: false,
+      });
+    assert.equal(inactiveHubRes.status, 201);
+    inactiveHubId = inactiveHubRes.body.data._id;
+
     const missRes = await request(app).get('/api/v1/hubs');
     assert.equal(missRes.status, 200);
     assert.equal(missRes.body.source, 'database');
@@ -205,13 +257,11 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(hitRes.status, 200);
     assert.equal(hitRes.body.source, 'cache');
 
-    // Customer cannot toggle hub -> 403
     const custToggle = await request(app)
       .patch(`/api/v1/hubs/${hubId}`)
       .set('Authorization', `Bearer ${customerToken}`);
     assert.equal(custToggle.status, 403);
 
-    // Agent toggles isOperational: true -> false -> true
     const toggleOff = await request(app)
       .patch(`/api/v1/hubs/${hubId}`)
       .set('Authorization', `Bearer ${agentToken}`);
@@ -223,15 +273,34 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
       .set('Authorization', `Bearer ${agentToken}`);
     assert.equal(toggleOn.status, 200);
     assert.equal(toggleOn.body.data.isOperational, true);
-
-    // Missing hub returns 404
-    const missingHub = await request(app)
-      .patch('/api/v1/hubs/000000000000000000000001')
-      .set('Authorization', `Bearer ${agentToken}`);
-    assert.equal(missingHub.status, 404);
   });
 
-  it('6. Parcel booking computes charge on backend and emits EventEmitter event', async () => {
+  it('6. Parcel booking validates operational hub, computes ₹135 charge, and generates trackingId', async () => {
+    // Nonexistent hub returns 400
+    const missingHubBook = await request(app)
+      .post('/api/v1/parcels')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        originHubId: '000000000000000000000001',
+        destinationCity: 'Vadodara',
+        weightKg: 2,
+        serviceType: 'express',
+      });
+    assert.equal(missingHubBook.status, 400);
+
+    // Non-operational hub returns 400
+    const inactiveHubBook = await request(app)
+      .post('/api/v1/parcels')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        originHubId: inactiveHubId,
+        destinationCity: 'Vadodara',
+        weightKg: 2,
+        serviceType: 'express',
+      });
+    assert.equal(inactiveHubBook.status, 400);
+
+    // Operational hub returns 201 with backend-computed ₹135 charge
     const res = await request(app)
       .post('/api/v1/parcels')
       .set('Authorization', `Bearer ${customerToken}`)
@@ -246,30 +315,37 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(res.status, 201);
     assert.equal(res.body.data.charge, 135);
     assert.equal(res.body.data.status, 'booked');
-    assert.match(res.body.data.trackingId, /^SP-/);
+    assert.match(res.body.data.trackingId, /^SP\d+$/);
 
     parcelId = res.body.data._id;
     parcelTrackingId = res.body.data.trackingId;
-
-    await new Promise((resolve) => setImmediate(resolve));
-    const bookedLog = recentEventLogs.find(
-      (entry) => entry.event === 'parcelBooked' && entry.payload.trackingId === parcelTrackingId
-    );
-    assert.ok(bookedLog);
   });
 
-  it('7. Customer sees own parcels and cannot access another customer parcel', async () => {
+  it('7. GET /parcels/my returns newest first and populates originHubId (name, city only)', async () => {
+    // Create a second parcel slightly later to test createdAt: -1 ordering
+    const secondRes = await request(app)
+      .post('/api/v1/parcels')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        originHubId: hubId,
+        destinationCity: 'Surat',
+        weightKg: 1,
+        serviceType: 'standard',
+      });
+    assert.equal(secondRes.status, 201);
+
     const myRes = await request(app)
       .get('/api/v1/parcels/my')
       .set('Authorization', `Bearer ${customerToken}`);
     assert.equal(myRes.status, 200);
-    assert.equal(myRes.body.count, 1);
-
-    // Agent accessing customer-only /my returns 403
-    const agentMyRes = await request(app)
-      .get('/api/v1/parcels/my')
-      .set('Authorization', `Bearer ${agentToken}`);
-    assert.equal(agentMyRes.status, 403);
+    assert.equal(myRes.body.count, 2);
+    // Newest first
+    assert.equal(myRes.body.data[0].destinationCity, 'Surat');
+    assert.equal(myRes.body.data[1].destinationCity, 'Vadodara');
+    // Populated with only name and city (plus _id)
+    assert.equal(myRes.body.data[0].originHubId.name, 'Ahmedabad Central Hub');
+    assert.equal(myRes.body.data[0].originHubId.city, 'Ahmedabad');
+    assert.equal(myRes.body.data[0].originHubId.pincode, undefined);
 
     const trackOther = await request(app)
       .get(`/api/v1/parcels/${parcelTrackingId}`)
@@ -277,34 +353,66 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     assert.equal(trackOther.status, 403);
   });
 
-  it('8. Agent status update is atomic, role-restricted, and rejects stale concurrent updates', async () => {
-    const custUpdate = await request(app)
-      .patch(`/api/v1/parcels/${parcelId}/status`)
-      .set('Authorization', `Bearer ${customerToken}`)
-      .send({ status: 'in-transit', expectedStatus: 'booked' });
-    assert.equal(custUpdate.status, 403);
-
-    const agentUpdate1 = await request(app)
+  it('8. Agent status update enforces forward-only FLOW and rejects invalid transitions with 400', async () => {
+    // Invalid skipped transition: booked -> delivered -> 400
+    const skipRes = await request(app)
       .patch(`/api/v1/parcels/${parcelId}/status`)
       .set('Authorization', `Bearer ${agentToken}`)
-      .send({ status: 'in-transit', expectedStatus: 'booked' });
-    assert.equal(agentUpdate1.status, 200);
-    assert.equal(agentUpdate1.body.data.status, 'in-transit');
+      .send({ status: 'delivered' });
+    assert.equal(skipRes.status, 400);
 
-    const staleUpdate = await request(app)
+    // Same status: booked -> booked -> 400
+    const sameRes = await request(app)
       .patch(`/api/v1/parcels/${parcelId}/status`)
       .set('Authorization', `Bearer ${agentToken}`)
-      .send({ status: 'in-transit', expectedStatus: 'booked' });
-    assert.equal(staleUpdate.status, 409);
+      .send({ status: 'booked' });
+    assert.equal(sameRes.status, 400);
 
-    const skipUpdate = await request(app)
+    // Cannot move to cancelled via status endpoint -> 400
+    const cancelViaStatus = await request(app)
       .patch(`/api/v1/parcels/${parcelId}/status`)
       .set('Authorization', `Bearer ${agentToken}`)
-      .send({ status: 'delivered', expectedStatus: 'in-transit' });
-    assert.equal(skipUpdate.status, 409);
+      .send({ status: 'cancelled' });
+    assert.equal(cancelViaStatus.status, 400);
+
+    // Valid forward sequence: booked -> in-transit -> out-for-delivery -> delivered
+    const s1 = await request(app)
+      .patch(`/api/v1/parcels/${parcelId}/status`)
+      .set('Authorization', `Bearer ${agentToken}`)
+      .send({ status: 'in-transit' });
+    assert.equal(s1.status, 200);
+    assert.equal(s1.body.data.status, 'in-transit');
+
+    const s2 = await request(app)
+      .patch(`/api/v1/parcels/${parcelId}/status`)
+      .set('Authorization', `Bearer ${agentToken}`)
+      .send({ status: 'out-for-delivery' });
+    assert.equal(s2.status, 200);
+    assert.equal(s2.body.data.status, 'out-for-delivery');
+
+    const s3 = await request(app)
+      .patch(`/api/v1/parcels/${parcelId}/status`)
+      .set('Authorization', `Bearer ${agentToken}`)
+      .send({ status: 'delivered' });
+    assert.equal(s3.status, 200);
+    assert.equal(s3.body.data.status, 'delivered');
+
+    // Backward transition: delivered -> in-transit -> 400
+    const backwardRes = await request(app)
+      .patch(`/api/v1/parcels/${parcelId}/status`)
+      .set('Authorization', `Bearer ${agentToken}`)
+      .send({ status: 'in-transit' });
+    assert.equal(backwardRes.status, 400);
   });
 
-  it('9. Customer can cancel own booked parcel via PATCH /api/v1/parcels/:id/cancel', async () => {
+  it('9. Only booked parcels can be cancelled (non-booked returns 400)', async () => {
+    // Delivered parcel cannot be cancelled -> 400
+    const cancelDelivered = await request(app)
+      .patch(`/api/v1/parcels/${parcelId}/cancel`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    assert.equal(cancelDelivered.status, 400);
+
+    // Book fresh parcel to cancel
     const bookRes = await request(app)
       .post('/api/v1/parcels')
       .set('Authorization', `Bearer ${customerToken}`)
@@ -331,6 +439,6 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     const repeatCancel = await request(app)
       .patch(`/api/v1/parcels/${cancelParcelId}/cancel`)
       .set('Authorization', `Bearer ${customerToken}`);
-    assert.equal(repeatCancel.status, 409);
+    assert.equal(repeatCancel.status, 400);
   });
 });

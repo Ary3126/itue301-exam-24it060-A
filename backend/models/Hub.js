@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-// TASK 3: Mongoose schema validation for Hub collection.
+// TASK 3 & TASK 4: Hub Schema Validation.
 // Represents regional courier hubs where parcels originate.
 const hubSchema = new mongoose.Schema(
   {

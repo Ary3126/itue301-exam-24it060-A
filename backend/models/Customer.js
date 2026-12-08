@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-// TASK 3: Mongoose schema validation for Customer collection.
+// TASK 3 & TASK 4: Customer Schema Validation.
 // Stores registered customers, delivery agents, and admins with hashed passwords.
 const customerSchema = new mongoose.Schema(
   {
@@ -27,7 +27,6 @@ const customerSchema = new mongoose.Schema(
     },
     phone: {
       type: String,
-      required: [true, 'Phone number is required'],
       trim: true,
       match: [/^[0-9+\-\s]{7,15}$/, 'Please provide a valid phone number'],
     },

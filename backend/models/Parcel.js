@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
-// TASK 3: Mongoose schema validation for Parcel collection.
-// Tracks booked parcels, their origin hub, weight, service type, backend-computed charge, and status.
+// TASK 4: Parcel Schema Validation.
+// Tracks booked parcels, their origin hub, weight (0.1–30 kg), service type, charge, and status.
 const parcelSchema = new mongoose.Schema(
   {
     trackingId: {
@@ -30,10 +30,8 @@ const parcelSchema = new mongoose.Schema(
     weightKg: {
       type: Number,
       required: [true, 'Parcel weight is required'],
-      validate: {
-        validator: (value) => typeof value === 'number' && value > 0,
-        message: 'weightKg must be a positive number greater than 0',
-      },
+      min: [0.1, 'weightKg must be at least 0.1 kg'],
+      max: [30, 'weightKg cannot exceed 30 kg'],
     },
     serviceType: {
       type: String,
@@ -42,6 +40,7 @@ const parcelSchema = new mongoose.Schema(
         values: ['standard', 'express'],
         message: 'serviceType must be either standard or express',
       },
+      default: 'standard',
     },
     charge: {
       type: Number,
@@ -60,9 +59,12 @@ const parcelSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    // Explicit collection name as required by specification
+    // Explicit collection name consistent with the existing project
     collection: 'Parcel',
   }
 );
+
+// TASK 4: Compound index for fetching a customer's newest parcels first.
+parcelSchema.index({ customerId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Parcel', parcelSchema, 'Parcel');

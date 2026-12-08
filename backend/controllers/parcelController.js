@@ -3,62 +3,58 @@ const Hub = require('../models/Hub');
 const { calculateParcelCharge } = require('../services/chargeService');
 const { parcelEvents } = require('../services/eventService');
 
-// Permitted parcel status transitions to prevent invalid or out-of-order updates
-const ALLOWED_TRANSITIONS = {
-  booked: ['in-transit', 'cancelled'],
-  'in-transit': ['out-for-delivery', 'cancelled'],
-  'out-for-delivery': ['delivered'],
-  delivered: [],
-  cancelled: [],
-};
+// TASK 4: Forward-only parcel status transition array.
+// A transition is allowed only if the requested status index is exactly +1 from current status.
+const FLOW = ['booked', 'in-transit', 'out-for-delivery', 'delivered'];
 
 /**
- * Generates a readable, unique parcel tracking ID.
+ * TASK 4: Generates a readable, unique parcel tracking ID (SP + timestamp + random 4 digits).
  * @returns {string}
  */
 function generateTrackingId() {
-  const timePart = Date.now().toString(36).toUpperCase();
-  const randomPart = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `SP-${timePart}-${randomPart}`;
+  const randomDigits = Math.floor(1000 + Math.random() * 9000);
+  return `SP${Date.now()}${randomDigits}`;
 }
 
 /**
- * TASK 1, TASK 4 & TASK 5: Book a new parcel.
- * - Verifies the origin hub exists and is operational.
- * - Calculates shipping charge strictly on the backend (never trusts client charge).
- * - Saves parcel and emits asynchronous 'parcelBooked' event without blocking response.
+ * TASK 4: Book a new parcel with hub validation, backend charge calculation, and collision-safe trackingId.
+ * - Rejects nonexistent or non-operational originHubId with HTTP 400.
+ * - Calculates charge strictly on the backend (never trusts client-supplied charge).
+ * - Retries trackingId generation if a duplicate trackingId collision occurs.
  */
 exports.bookParcel = async (req, res, next) => {
   try {
     const { originHubId, destinationCity, weightKg, serviceType } = req.body;
+    const effectiveServiceType = serviceType || 'standard';
 
-    if (!originHubId || !destinationCity || weightKg === undefined || !serviceType) {
+    if (!originHubId || !destinationCity || weightKg === undefined) {
       return res.status(400).json({
         success: false,
-        message: 'originHubId, destinationCity, weightKg, and serviceType are required.',
+        message: 'originHubId, destinationCity, and weightKg are required.',
       });
     }
 
     const numericWeight = Number(weightKg);
-    if (!Number.isFinite(numericWeight) || numericWeight <= 0) {
+    if (!Number.isFinite(numericWeight) || numericWeight < 0.1 || numericWeight > 30) {
       return res.status(400).json({
         success: false,
-        message: 'weightKg must be a positive number greater than 0.',
+        message: 'weightKg must be a number between 0.1 and 30.',
       });
     }
 
-    if (serviceType !== 'standard' && serviceType !== 'express') {
+    if (effectiveServiceType !== 'standard' && effectiveServiceType !== 'express') {
       return res.status(400).json({
         success: false,
         message: 'serviceType must be either standard or express.',
       });
     }
 
+    // TASK 4: Verify originHubId exists and is operational (HTTP 400 if missing or inactive)
     const hub = await Hub.findById(originHubId);
     if (!hub) {
-      return res.status(404).json({
+      return res.status(400).json({
         success: false,
-        message: 'Selected origin hub was not found.',
+        message: 'Selected origin hub does not exist.',
       });
     }
 
@@ -70,23 +66,35 @@ exports.bookParcel = async (req, res, next) => {
     }
 
     // Backend-computed charge (ignores any charge sent in req.body)
-    const charge = calculateParcelCharge(numericWeight, serviceType);
-    const trackingId = generateTrackingId();
+    const charge = calculateParcelCharge(numericWeight, effectiveServiceType);
 
-    const parcel = await Parcel.create({
-      trackingId,
-      customerId: req.user.id,
-      originHubId: hub._id,
-      destinationCity: String(destinationCity).trim(),
-      weightKg: numericWeight,
-      serviceType,
-      charge,
-      status: 'booked',
-    });
+    // Retry up to 3 times if a rare trackingId duplicate key (11000) collision occurs
+    let parcel;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const trackingId = generateTrackingId();
+      try {
+        parcel = await Parcel.create({
+          trackingId,
+          customerId: req.user.id,
+          originHubId: hub._id,
+          destinationCity: String(destinationCity).trim(),
+          weightKg: numericWeight,
+          serviceType: effectiveServiceType,
+          charge,
+          status: 'booked',
+        });
+        break;
+      } catch (err) {
+        if (err.code === 11000 && err.keyPattern?.trackingId && attempt < 2) {
+          continue;
+        }
+        throw err;
+      }
+    }
 
-    await parcel.populate('originHubId', 'name city pincode');
+    await parcel.populate('originHubId', 'name city');
 
-    // TASK 5: Emit asynchronous event for background logging/notification
+    // Emit asynchronous event for background logging/notification
     parcelEvents.emit('parcelBooked', {
       trackingId: parcel.trackingId,
       customerId: req.user.id,
@@ -106,14 +114,14 @@ exports.bookParcel = async (req, res, next) => {
 };
 
 /**
- * TASK 2 & TASK 3: Get parcels belonging only to the authenticated customer.
- * Prevents customers from viewing another customer's private parcel list.
+ * TASK 4: Get parcels belonging only to the authenticated customer.
+ * Sorted newest first (createdAt: -1) and populates originHubId with name and city.
  */
 exports.getMyParcels = async (req, res, next) => {
   try {
     const parcels = await Parcel.find({ customerId: req.user.id })
-      .populate('originHubId', 'name city pincode')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .populate('originHubId', 'name city');
 
     return res.status(200).json({
       success: true,
@@ -126,14 +134,14 @@ exports.getMyParcels = async (req, res, next) => {
 };
 
 /**
- * TASK 2 & TASK 3: Track a parcel by its trackingId.
+ * Track a parcel by its trackingId.
  * Customers may only track their own parcels; agents and admins can track any parcel.
  */
 exports.trackParcel = async (req, res, next) => {
   try {
     const { trackingId } = req.params;
     const parcel = await Parcel.findOne({ trackingId: String(trackingId).trim() })
-      .populate('originHubId', 'name city pincode')
+      .populate('originHubId', 'name city')
       .populate('customerId', 'name email');
 
     if (!parcel) {
@@ -163,12 +171,12 @@ exports.trackParcel = async (req, res, next) => {
 };
 
 /**
- * TASK 3: List all parcels for delivery agents and admins.
+ * List all parcels for delivery agents and admins.
  */
 exports.getAllParcels = async (req, res, next) => {
   try {
     const parcels = await Parcel.find()
-      .populate('originHubId', 'name city pincode')
+      .populate('originHubId', 'name city')
       .populate('customerId', 'name email phone')
       .sort({ createdAt: -1 });
 
@@ -183,56 +191,33 @@ exports.getAllParcels = async (req, res, next) => {
 };
 
 /**
- * TASK 3 & TASK 5: Atomic, concurrency-safe parcel status update for agents/admins.
- * Uses MongoDB findOneAndUpdate with status precondition so simultaneous agent
- * updates cannot silently overwrite each other or violate transition rules.
+ * TASK 4: Forward-only parcel status update for delivery agents.
+ * Uses FLOW = ['booked', 'in-transit', 'out-for-delivery', 'delivered'] so only
+ * index + 1 transitions are permitted atomically. Rejects backward, skipped,
+ * same-status, or 'cancelled' transitions with HTTP 400.
  */
 exports.updateParcelStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { status: newStatus, expectedStatus } = req.body;
+    const { status: newStatus } = req.body;
 
-    const validStatuses = Object.keys(ALLOWED_TRANSITIONS);
-    if (!newStatus || !validStatuses.includes(newStatus)) {
+    const nextIndex = FLOW.indexOf(newStatus);
+    if (nextIndex <= 0) {
       return res.status(400).json({
         success: false,
-        message: `Invalid status. Allowed values: ${validStatuses.join(', ')}.`,
+        message: `Invalid status transition target '${newStatus}'. Allowed forward targets: ${FLOW.slice(1).join(', ')}.`,
       });
     }
 
-    // Determine which source statuses are permitted to transition to newStatus
-    const validFromStatuses = Object.entries(ALLOWED_TRANSITIONS)
-      .filter(([, targets]) => targets.includes(newStatus))
-      .map(([from]) => from);
+    const requiredCurrentStatus = FLOW[nextIndex - 1];
 
-    // If the client specifies expectedStatus, validate that transition explicitly
-    if (expectedStatus !== undefined) {
-      if (!validStatuses.includes(expectedStatus)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid expectedStatus value.',
-        });
-      }
-      if (!ALLOWED_TRANSITIONS[expectedStatus].includes(newStatus)) {
-        return res.status(409).json({
-          success: false,
-          message: `Transition from '${expectedStatus}' to '${newStatus}' is not permitted.`,
-        });
-      }
-    }
-
-    const filter = {
-      _id: id,
-      status: expectedStatus !== undefined ? expectedStatus : { $in: validFromStatuses },
-    };
-
-    // Atomic conditional update prevents race conditions / blind overwrites
+    // Atomic conditional update ensures only the exact preceding status can advance
     const updatedParcel = await Parcel.findOneAndUpdate(
-      filter,
+      { _id: id, status: requiredCurrentStatus },
       { $set: { status: newStatus } },
       { returnDocument: 'after', runValidators: true }
     )
-      .populate('originHubId', 'name city pincode')
+      .populate('originHubId', 'name city')
       .populate('customerId', 'name email phone');
 
     if (!updatedParcel) {
@@ -244,18 +229,15 @@ exports.updateParcelStatus = async (req, res, next) => {
         });
       }
 
-      return res.status(409).json({
+      return res.status(400).json({
         success: false,
-        message: `Conflict: Parcel is currently '${existing.status}' and cannot transition to '${newStatus}'${
-          expectedStatus ? ` (expected '${expectedStatus}')` : ''
-        }.`,
+        message: `Cannot transition parcel from '${existing.status}' to '${newStatus}'. Forward-only order: ${FLOW.join(' -> ')}.`,
       });
     }
 
-    // Emit asynchronous status update event
     parcelEvents.emit('parcelStatusUpdated', {
       trackingId: updatedParcel.trackingId,
-      previousStatus: expectedStatus || 'validated-previous',
+      previousStatus: requiredCurrentStatus,
       newStatus: updatedParcel.status,
       updatedBy: req.user.id,
     });
@@ -271,8 +253,8 @@ exports.updateParcelStatus = async (req, res, next) => {
 };
 
 /**
- * TASK 2: Cancel a booked parcel belonging to the authenticated customer.
- * Uses an atomic conditional update so only 'booked' parcels owned by req.user.id can be cancelled.
+ * TASK 4: Cancel a booked parcel belonging to the authenticated customer.
+ * Returns 404 if missing, 403 if not owner, and 400 if status is not 'booked'.
  */
 exports.cancelParcel = async (req, res, next) => {
   try {
@@ -282,7 +264,7 @@ exports.cancelParcel = async (req, res, next) => {
       { _id: id, customerId: req.user.id, status: 'booked' },
       { $set: { status: 'cancelled' } },
       { returnDocument: 'after', runValidators: true }
-    ).populate('originHubId', 'name city pincode');
+    ).populate('originHubId', 'name city');
 
     if (!updatedParcel) {
       const existing = await Parcel.findById(id);
@@ -300,9 +282,9 @@ exports.cancelParcel = async (req, res, next) => {
         });
       }
 
-      return res.status(409).json({
+      return res.status(400).json({
         success: false,
-        message: `Parcel cannot be cancelled because its status is '${existing.status}'.`,
+        message: `Parcel cannot be cancelled because its status is '${existing.status}'. Only 'booked' parcels can be cancelled.`,
       });
     }
 

@@ -290,3 +290,21 @@ Command: `cd backend && npm test` (`node --test tests/api.test.js`)
 
 ## Richardson Maturity Model
 SwiftParcel is at **Level 2 (Resources, HTTP Methods, and Status Codes)** because it exposes distinct resource URIs (`/api/v1/hubs`, `/api/v1/parcels`) using semantic HTTP verbs (`GET`, `POST`, `PATCH`) and standard HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not reach Level 3 because responses do not embed HATEOAS hypermedia link controls.
+
+
+---
+
+## Task 4 Completion — MongoDB + Mongoose Schema Design, Validation and Business Rules
+- **Report:** [report/task-4.md](report/task-4.md)
+- **Schemas & Index:**
+  - All three schemas (`Customer`, `Hub`, `Parcel`) enforce `{ timestamps: true }`.
+  - `Customer`: `email` lowercase & unique, `password` `select: false` (bcrypt hash).
+  - `Hub`: 6-digit `pincode` regex, `isOperational` default `true`.
+  - `Parcel`: `weightKg` `min: 0.1`, `max: 30`; `serviceType` default `'standard'`; compound index `{ customerId: 1, createdAt: -1 }`.
+- **Seeded Hubs (`backend/seed.js`):** 3 operational hubs (`Ahmedabad Central Hub`, `Surat Express Hub`, `Vadodara Regional Hub`) + 1 non-operational hub (`Rajkot Maintenance Hub`, `isOperational: false`).
+- **Business Rules:**
+  - `POST /api/v1/parcels` rejects missing/non-operational `originHubId` with `400`, computes charge on backend (`2 kg` express = `₹135`), and handles `trackingId` collisions.
+  - `PATCH /api/v1/parcels/:id/cancel` allows cancellation only when `status === 'booked'` (`400` otherwise).
+  - `PATCH /api/v1/parcels/:id/status` enforces forward-only `FLOW = ['booked', 'in-transit', 'out-for-delivery', 'delivered']` (`400` on invalid/skipped/backward/same-status).
+  - `GET /api/v1/parcels/my` sorts by `createdAt: -1` and populates `originHubId` with `name` and `city` only.
+- **Verification:** `cd backend && npm test` (**9 passed, 0 failed**, `2921.80 ms`); `cd frontend && npm run build` (**PASS**, `1.26s`).
