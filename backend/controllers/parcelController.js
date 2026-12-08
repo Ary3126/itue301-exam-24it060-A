@@ -257,7 +257,7 @@ exports.updateParcelStatus = async (req, res, next) => {
       trackingId: updatedParcel.trackingId,
       previousStatus: expectedStatus || 'validated-previous',
       newStatus: updatedParcel.status,
-      updatedBy: req.user.email,
+      updatedBy: req.user.id,
     });
 
     return res.status(200).json({

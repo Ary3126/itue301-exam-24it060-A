@@ -71,19 +71,15 @@ exports.createHub = async (req, res, next) => {
 };
 
 /**
- * TASK 4: Admin-only hub update.
- * Invalidates the cached hub list after modifying a hub.
+ * TASK 3: Toggle hub operational status.
+ * Agent-only handler for PATCH /api/v1/hubs/:id.
+ * Finds the hub by ID, toggles isOperational (true <-> false), saves it,
+ * invalidates the hub cache, and returns the updated hub.
  */
-exports.updateHub = async (req, res, next) => {
+exports.toggleHubOperational = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, city, pincode, isOperational } = req.body;
-
-    const hub = await Hub.findByIdAndUpdate(
-      id,
-      { name, city, pincode, isOperational },
-      { returnDocument: 'after', runValidators: true }
-    );
+    const hub = await Hub.findById(id);
 
     if (!hub) {
       return res.status(404).json({
@@ -92,12 +88,15 @@ exports.updateHub = async (req, res, next) => {
       });
     }
 
-    // Invalidate cached hubs after modification
+    hub.isOperational = !hub.isOperational;
+    await hub.save();
+
+    // Keep cached hub list consistent after modification
     delCache(CACHE_KEYS.ALL_HUBS);
 
     return res.status(200).json({
       success: true,
-      message: 'Hub updated successfully.',
+      message: `Hub operational status toggled to ${hub.isOperational}.`,
       data: hub,
     });
   } catch (error) {

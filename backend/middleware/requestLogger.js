@@ -1,14 +1,12 @@
 // TASK 3: Global request logging middleware.
-// Logs HTTP method, request URL, ISO timestamp, response status, and duration for every request.
+// Logs HTTP method, request path, final response status, and duration in milliseconds
+// using res.on('finish') without logging sensitive headers or bodies.
 const requestLogger = (req, res, next) => {
   const startTime = process.hrtime.bigint();
-  const timestamp = new Date().toISOString();
 
   res.on('finish', () => {
-    const durationMs = Number(process.hrtime.bigint() - startTime) / 1e6;
-    console.log(
-      `[${timestamp}] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${durationMs.toFixed(2)} ms)`
-    );
+    const durationMs = Math.round(Number(process.hrtime.bigint() - startTime) / 1e6);
+    console.log(`[${req.method}] [${req.originalUrl}] [${res.statusCode}] [${durationMs}ms]`);
   });
 
   next();

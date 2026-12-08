@@ -4,9 +4,14 @@ const hubController = require('../controllers/hubController');
 const authGuard = require('../middleware/authGuard');
 const authorize = require('../middleware/authorize');
 
-// TASK 4: Hub routes (GET is cached with node-cache; POST/PATCH require admin role)
+// TASK 3: Hub endpoints
+// GET /api/v1/hubs -> Public
 router.get('/', hubController.getHubs);
+
+// PATCH /api/v1/hubs/:id -> Agent only (toggles isOperational)
+router.patch('/:id', authGuard, authorize('agent'), hubController.toggleHubOperational);
+
+// Admin hub creation endpoint
 router.post('/', authGuard, authorize('admin'), hubController.createHub);
-router.patch('/:id', authGuard, authorize('admin'), hubController.updateHub);
 
 module.exports = router;

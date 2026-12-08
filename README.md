@@ -269,3 +269,24 @@ Command: `cd backend && npm test` (`node --test tests/api.test.js`)
 - **Backend Tests (`cd backend && npm test`):** **9 passed, 0 failed** (`1793.16 ms`), including `PATCH /api/v1/parcels/:id/cancel` (`200`/`403`/`409`).
 - **Frontend Build (`cd frontend && npm run build`):** **PASS** (`1.56s`, `110` modules).
 - **Screenshots:** Folder `report/screenshots/task-2/` created; manual Chrome DevTools screenshots pending (Chrome remote debugging not enabled in environment).
+
+
+---
+
+## Task 3 Completion — Express REST API, Middleware Pipeline and JWT Authentication
+- **Report:** [report/task-3.md](report/task-3.md)
+- **Middleware Execution Order (`backend/server.js`):**
+  1. `requestLogger` (`[METHOD] [PATH] [STATUS] [DURATIONms]`)
+  2. `express.json()`
+  3. `/api/v1/auth`, `/api/v1/hubs`, `/api/v1/parcels`
+  4. `notFoundHandler` (`404`: `{ success: false, message: "Route not found" }`)
+  5. `errorHandler` (last, no stack traces)
+- **Security & Auth Updates:**
+  - `POST /api/v1/auth/register` always assigns `role: "customer"` regardless of client input.
+  - `POST /api/v1/auth/login` issues a 1-hour JWT (`expiresIn: "1h"`) with `{ id, role }`.
+  - `validateParcel` validates `destinationCity`, `weightKg`, and `serviceType` before any DB call.
+  - `PATCH /api/v1/hubs/:id` restricted to `agent` role and toggles `isOperational`.
+- **Automated Test Results (`cd backend && npm test`):** **9 passed, 0 failed** (`2008.78 ms`).
+
+## Richardson Maturity Model
+SwiftParcel is at **Level 2 (Resources, HTTP Methods, and Status Codes)** because it exposes distinct resource URIs (`/api/v1/hubs`, `/api/v1/parcels`) using semantic HTTP verbs (`GET`, `POST`, `PATCH`) and standard HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not reach Level 3 because responses do not embed HATEOAS hypermedia link controls.

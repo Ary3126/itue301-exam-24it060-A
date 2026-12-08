@@ -13,12 +13,12 @@ const parcelRoutes = require('./routes/parcelRoutes');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Core middleware
 app.use(cors());
-app.use(express.json());
 
-// TASK 3: Global request logging middleware applied before API routes
+// TASK 3: Register middleware and routes in the required execution order:
+// 1. requestLogger -> 2. express.json() -> 3. API routers -> 4. 404 handler -> 5. errorHandler
 app.use(requestLogger);
+app.use(express.json());
 
 // Health check endpoint
 app.get('/', (req, res) => {
@@ -28,20 +28,20 @@ app.get('/', (req, res) => {
   });
 });
 
-// REST API v1 routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/hubs', hubRoutes);
 app.use('/api/v1/parcels', parcelRoutes);
 
-// 404 handler for unmatched routes
-app.use((req, res) => {
+// 404 handler for unknown routes
+const notFoundHandler = (req, res) => {
   res.status(404).json({
     success: false,
-    message: `Route ${req.method} ${req.originalUrl} not found`,
+    message: 'Route not found',
   });
-});
+};
+app.use(notFoundHandler);
 
-// TASK 3: Global error handler
+// Must be registered last
 app.use(errorHandler);
 
 if (require.main === module) {

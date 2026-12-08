@@ -1,8 +1,8 @@
 const jwt = require('jsonwebtoken');
 
-// TASK 3: Custom authentication middleware.
-// Reads the JWT from the Authorization Bearer header, verifies it using JWT_SECRET,
-// and attaches the decoded user identity to req.user.
+// TASK 3: JWT authentication middleware.
+// Reads the Authorization Bearer token, verifies it with JWT_SECRET,
+// and attaches { id, role } to req.user. Rejects missing, invalid, or expired tokens with 401.
 const authGuard = (req, res, next) => {
   const authHeader = req.headers.authorization;
 
@@ -30,8 +30,6 @@ const authGuard = (req, res, next) => {
     const decoded = jwt.verify(token, secret);
     req.user = {
       id: decoded.id,
-      email: decoded.email,
-      name: decoded.name,
       role: decoded.role,
     };
     next();

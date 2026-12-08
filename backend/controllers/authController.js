@@ -3,7 +3,9 @@ const jwt = require('jsonwebtoken');
 const Customer = require('../models/Customer');
 
 /**
- * Generates a signed JWT for an authenticated user.
+ * TASK 3: Generate JWT with id and role.
+ * Signs a 1-hour token containing only id and role using JWT_SECRET.
+ *
  * @param {object} user - Mongoose Customer document.
  * @returns {string} Signed JWT token.
  */
@@ -15,22 +17,20 @@ function signToken(user) {
   return jwt.sign(
     {
       id: user._id.toString(),
-      email: user.email,
-      name: user.name,
       role: user.role,
     },
     secret,
-    { expiresIn: '1d' }
+    { expiresIn: '1h' }
   );
 }
 
 /**
- * TASK 3: Register a new user account.
- * Hashes the plaintext password using bcryptjs before saving to MongoDB.
+ * TASK 3: Register customer with bcrypt password hashing.
+ * Public registration always creates a customer account and ignores any role supplied by the client.
  */
 exports.register = async (req, res, next) => {
   try {
-    const { name, email, password, phone, role } = req.body;
+    const { name, email, password, phone } = req.body;
 
     if (!name || !email || !password || !phone) {
       return res.status(400).json({
@@ -57,19 +57,20 @@ exports.register = async (req, res, next) => {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
+    // TASK 3: Public registration always creates a customer account.
     const user = await Customer.create({
       name,
       email,
       password: hashedPassword,
       phone,
-      role: role || 'customer',
+      role: 'customer',
     });
 
     const token = signToken(user);
 
     return res.status(201).json({
       success: true,
-      message: 'User registered successfully.',
+      message: 'Customer registered successfully.',
       token,
       user: {
         id: user._id,
@@ -85,8 +86,8 @@ exports.register = async (req, res, next) => {
 };
 
 /**
- * TASK 3: Authenticate an existing user and return a signed JWT.
- * Compares the submitted password with the stored bcrypt hash.
+ * TASK 3: Authenticate user and generate one-hour JWT.
+ * Verifies password using bcrypt.compare() and never exposes password hashes.
  */
 exports.login = async (req, res, next) => {
   try {
