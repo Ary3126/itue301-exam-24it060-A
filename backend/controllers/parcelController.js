@@ -1,7 +1,9 @@
 const Parcel = require('../models/Parcel');
 const Hub = require('../models/Hub');
+const Customer = require('../models/Customer');
 const { calculateParcelCharge } = require('../services/chargeService');
-const { parcelEvents } = require('../services/eventService');
+const parcelEvents = require('../events/parcelEvents');
+const { parcelEvents: legacyEventLog } = require('../services/eventService');
 
 // TASK 4: Forward-only parcel status transition array.
 // A transition is allowed only if the requested status index is exactly +1 from current status.
@@ -94,8 +96,15 @@ exports.bookParcel = async (req, res, next) => {
 
     await parcel.populate('originHubId', 'name city');
 
-    // Emit asynchronous event for background logging/notification
-    parcelEvents.emit('parcelBooked', {
+    // TASK 5: Fetch customer's email and emit 'parcel-booked' without awaiting the 2s notification.
+    const customer = await Customer.findById(req.user.id).select('email').lean();
+    parcelEvents.emit('parcel-booked', {
+      trackingId: parcel.trackingId,
+      destinationCity: parcel.destinationCity,
+      customerEmail: customer ? customer.email : '',
+    });
+
+    legacyEventLog.emit('parcelBooked', {
       trackingId: parcel.trackingId,
       customerId: req.user.id,
       destinationCity: parcel.destinationCity,
@@ -235,7 +244,7 @@ exports.updateParcelStatus = async (req, res, next) => {
       });
     }
 
-    parcelEvents.emit('parcelStatusUpdated', {
+    legacyEventLog.emit('parcelStatusUpdated', {
       trackingId: updatedParcel.trackingId,
       previousStatus: requiredCurrentStatus,
       newStatus: updatedParcel.status,

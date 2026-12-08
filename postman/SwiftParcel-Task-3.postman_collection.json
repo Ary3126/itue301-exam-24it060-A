@@ -1,0 +1,586 @@
+{
+  "info": {
+    "name": "SwiftParcel - Task 3 Evaluation",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Automated Postman evaluation collection for all 8 Task 3 REST endpoints, middleware, and error handling."
+  },
+  "item": [
+    {
+      "name": "01. Register Customer",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const ts = Date.now();",
+              "pm.environment.set('customerEmail', `postman_cust_${ts}@swiftparcel.test`);",
+              "pm.environment.set('otherCustomerEmail', `postman_other_${ts}@swiftparcel.test`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201 Created', () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test('Success is true and role is customer', () => {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(json.user.role).to.eql('customer');",
+              "  pm.expect(json.user.password).to.be.undefined;",
+              "  pm.expect(json.token).to.be.a('string').and.not.empty;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Customer\",\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{demoPassword}}\",\n  \"phone\": \"9876543210\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/register"
+      }
+    },
+    {
+      "name": "02. Register Role Escalation Check (role: admin)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201 Created', () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test('Server forces role to customer even when admin is sent', () => {",
+              "  pm.expect(json.user.role).to.eql('customer');",
+              "  pm.expect(json.user.password).to.be.undefined;",
+              "});",
+              "pm.environment.set('otherCustomerToken', json.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Escalation Attempt\",\n  \"email\": \"{{otherCustomerEmail}}\",\n  \"password\": \"{{demoPassword}}\",\n  \"phone\": \"9876543211\",\n  \"role\": \"admin\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/register"
+      }
+    },
+    {
+      "name": "03. Login Customer (Verify 1h JWT)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('JWT contains id, role=customer, and 1h expiry', () => {",
+              "  pm.expect(json.token).to.be.a('string').and.not.empty;",
+              "  const payload = JSON.parse(Buffer.from(json.token.split('.')[1], 'base64').toString('utf8'));",
+              "  pm.expect(payload.id).to.be.a('string');",
+              "  pm.expect(payload.role).to.eql('customer');",
+              "  pm.expect(payload.exp - payload.iat).to.eql(3600);",
+              "});",
+              "pm.environment.set('customerToken', json.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{demoPassword}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login"
+      }
+    },
+    {
+      "name": "04. Login Agent",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('Agent role verified', () => pm.expect(json.user.role).to.eql('agent'));",
+              "pm.environment.set('agentToken', json.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{agentEmail}}\",\n  \"password\": \"{{demoPassword}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login"
+      }
+    },
+    {
+      "name": "05. Login Admin",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('Admin role verified', () => pm.expect(json.user.role).to.eql('admin'));",
+              "pm.environment.set('adminToken', json.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{demoPassword}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login"
+      }
+    },
+    {
+      "name": "06. Login Invalid Credentials (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 401 Unauthorized', () => pm.response.to.have.status(401));",
+              "pm.test('Success is false', () => pm.expect(pm.response.json().success).to.eql(false));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"wrong_password_123\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login"
+      }
+    },
+    {
+      "name": "07. Get Hubs (Public)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "const activeHub = (json.data || []).find(h => h.isOperational === true);",
+              "pm.test('At least one operational hub exists', () => pm.expect(activeHub).to.be.an('object'));",
+              "pm.environment.set('hubId', activeHub._id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/hubs"
+      }
+    },
+    {
+      "name": "08. Toggle Hub Operational Status (Agent)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('isOperational toggled to false', () => pm.expect(json.data.isOperational).to.eql(false));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{agentToken}}" }],
+        "url": "{{baseUrl}}/api/v1/hubs/{{hubId}}"
+      }
+    },
+    {
+      "name": "09. Restore Hub Operational Status (Agent)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('isOperational restored to true', () => pm.expect(json.data.isOperational).to.eql(true));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{agentToken}}" }],
+        "url": "{{baseUrl}}/api/v1/hubs/{{hubId}}"
+      }
+    },
+    {
+      "name": "10. Toggle Hub Status as Customer (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 403 Forbidden', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/api/v1/hubs/{{hubId}}"
+      }
+    },
+    {
+      "name": "11. Create Parcel (Customer, 2kg Express = ₹135)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201 Created', () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test('Tracking ID generated and backend charge is 135', () => {",
+              "  pm.expect(json.data.trackingId).to.match(/^SP/);",
+              "  pm.expect(json.data.charge).to.eql(135);",
+              "  pm.expect(json.data.status).to.eql('booked');",
+              "});",
+              "pm.environment.set('parcelId', json.data._id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"originHubId\": \"{{hubId}}\",\n  \"destinationCity\": \"Surat\",\n  \"weightKg\": 2,\n  \"serviceType\": \"express\",\n  \"charge\": 1\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/parcels"
+      }
+    },
+    {
+      "name": "12. Get My Parcels (Customer)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('Own parcel returned with populated originHubId', () => {",
+              "  pm.expect(json.data).to.be.an('array').with.length.greaterThan(0);",
+              "  pm.expect(json.data[0]._id).to.eql(pm.environment.get('parcelId'));",
+              "  pm.expect(json.data[0].originHubId.name).to.be.a('string');",
+              "  pm.expect(json.data[0].originHubId.city).to.be.a('string');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/api/v1/parcels/my"
+      }
+    },
+    {
+      "name": "13. Cancel Parcel as Non-Owner (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 403 Forbidden', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{otherCustomerToken}}" }],
+        "url": "{{baseUrl}}/api/v1/parcels/{{parcelId}}/cancel"
+      }
+    },
+    {
+      "name": "14. Cancel Parcel as Owner (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Parcel status updated to cancelled', () => {",
+              "  pm.expect(pm.response.json().data.status).to.eql('cancelled');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/api/v1/parcels/{{parcelId}}/cancel"
+      }
+    },
+    {
+      "name": "15. Cancel Non-Booked Parcel (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Rejects cancelling already cancelled parcel (400)', () => {",
+              "  pm.response.to.have.status(400);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/api/v1/parcels/{{parcelId}}/cancel"
+      }
+    },
+    {
+      "name": "16. Create Parcel for Status Update",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201 Created', () => pm.response.to.have.status(201));",
+              "pm.environment.set('statusParcelId', pm.response.json().data._id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"originHubId\": \"{{hubId}}\",\n  \"destinationCity\": \"Vadodara\",\n  \"weightKg\": 3,\n  \"serviceType\": \"standard\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/parcels"
+      }
+    },
+    {
+      "name": "17. Update Parcel Status as Customer (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 403 Forbidden', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"in-transit\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/parcels/{{statusParcelId}}/status"
+      }
+    },
+    {
+      "name": "18. Update Parcel Status as Agent (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Status moved to in-transit', () => {",
+              "  pm.expect(pm.response.json().data.status).to.eql('in-transit');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{agentToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"in-transit\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/parcels/{{statusParcelId}}/status"
+      }
+    },
+    {
+      "name": "19. Invalid / Skipped Status Transition (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Skipped status transition rejected with 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{agentToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"delivered\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/parcels/{{statusParcelId}}/status"
+      }
+    },
+    {
+      "name": "20. Missing JWT Token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 401 Unauthorized', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/parcels/my"
+      }
+    },
+    {
+      "name": "21. Invalid JWT Token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 401 Unauthorized', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer invalid.jwt.token" }],
+        "url": "{{baseUrl}}/api/v1/parcels/my"
+      }
+    },
+    {
+      "name": "22. Invalid Parcel Request (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 400 Bad Request', () => pm.response.to.have.status(400));",
+              "pm.test('Success is false', () => pm.expect(pm.response.json().success).to.eql(false));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"destinationCity\": \"\",\n  \"weightKg\": -5,\n  \"serviceType\": \"invalid\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/parcels"
+      }
+    },
+    {
+      "name": "23. Unknown Endpoint (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 404 Not Found', () => pm.response.to.have.status(404));",
+              "const json = pm.response.json();",
+              "pm.test('Exact 404 JSON format', () => {",
+              "  pm.expect(json.success).to.eql(false);",
+              "  pm.expect(json.message).to.eql('Route not found');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/unknown-route"
+      }
+    }
+  ]
+}

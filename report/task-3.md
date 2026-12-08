@@ -164,3 +164,32 @@ Task 3 is complete and verified with 9/9 automated integration tests passing aga
    Rejecting invalid input with `400` before touching MongoDB saves database round-trips and keeps controllers clean.
 4. **Why must `errorHandler` be registered last in `server.js`?**  
    Express routes errors via `next(err)` forward down the middleware chain; only middleware registered after all routes and the 404 handler can catch errors from every route.
+
+
+---
+
+## 22. Live Postman / Newman Collection Execution Summary
+- **Collection:** `postman/SwiftParcel-Task-3.postman_collection.json` (`SwiftParcel - Task 3 Evaluation`)
+- **Environment:** `postman/SwiftParcel-Task-3.postman_environment.json`
+- **Runner Summary:** **23 requests executed, 38 assertions passed, 0 failed** (`2.5s` total, `29ms` avg response time).
+
+| Test | Expected | Actual | Result |
+| :--- | :--- | :--- | :--- |
+| Customer registration | `201` | `201 Created`, `role: "customer"`, no password | **PASS** |
+| Role escalation prevention (`role: "admin"`) | `customer` role | `201 Created`, forced `role: "customer"` | **PASS** |
+| Valid login (customer, agent, admin) | `200` + 1h JWT | `200 OK`, `exp - iat === 3600` | **PASS** |
+| Invalid login | `401` | `401 Unauthorized` | **PASS** |
+| Public hubs | `200` | `200 OK` | **PASS** |
+| Agent hub update (`PATCH /hubs/:id`) | `200` | `200 OK` (`isOperational` toggled) | **PASS** |
+| Customer hub update | `403` | `403 Forbidden` | **PASS** |
+| Parcel creation (`2 kg` express) | `201`, `₹135` | `201 Created`, `SP...` trackingId, `charge: 135` | **PASS** |
+| My parcels | `200` | `200 OK` (newest-first, populated `name` & `city`) | **PASS** |
+| Owner cancellation | `200` | `200 OK`, `status: "cancelled"` | **PASS** |
+| Non-booked cancellation | `409` (Task 3) / `400` (Task 4) | `400 Bad Request` (per Task 4 rule) | **PASS** |
+| Non-owner cancellation | `403` | `403 Forbidden` | **PASS** |
+| Agent status update | `200` | `200 OK`, `status: "in-transit"` | **PASS** |
+| Customer status update | `403` | `403 Forbidden` | **PASS** |
+| Skipped status transition | `400` | `400 Bad Request` | **PASS** |
+| Missing / Invalid token | `401` | `401 Unauthorized` | **PASS** |
+| Invalid parcel request | `400` | `400 Bad Request` | **PASS** |
+| Unknown route | `404` | `404 Not Found` (`"Route not found"`) | **PASS** |

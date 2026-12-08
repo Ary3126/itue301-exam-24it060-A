@@ -308,3 +308,54 @@ SwiftParcel is at **Level 2 (Resources, HTTP Methods, and Status Codes)** becaus
   - `PATCH /api/v1/parcels/:id/status` enforces forward-only `FLOW = ['booked', 'in-transit', 'out-for-delivery', 'delivered']` (`400` on invalid/skipped/backward/same-status).
   - `GET /api/v1/parcels/my` sorts by `createdAt: -1` and populates `originHubId` with `name` and `city` only.
 - **Verification:** `cd backend && npm test` (**9 passed, 0 failed**, `2921.80 ms`); `cd frontend && npm run build` (**PASS**, `1.26s`).
+
+
+### Task 3 Postman Collection Execution (Newman CLI)
+- **Collection:** `postman/SwiftParcel-Task-3.postman_collection.json`
+- **Environment:** `postman/SwiftParcel-Task-3.postman_environment.json`
+- **Execution Command:** `npx --yes newman run postman/SwiftParcel-Task-3.postman_collection.json -e postman/SwiftParcel-Task-3.postman_environment.json --env-var demoPassword=<password>`
+- **Actual Result:** **23 requests, 23 test-scripts, 38 assertions — 0 failed** (`2.5s` total, `29ms` avg response time).
+
+
+---
+
+## Task 5 – Caching, Event-Driven Processing and Scaling Analysis
+- **Report:** [report/task-5.md](report/task-5.md)
+- **Postman Collection:** [postman/SwiftParcel-Task-5.postman_collection.json](postman/SwiftParcel-Task-5.postman_collection.json)
+
+### 1. In-Memory Caching (`node-cache`)
+- Configured a single shared `NodeCache` instance in `backend/config/cache.js` with `stdTTL: 60` seconds and key `hubs:all`.
+- **`GET /api/v1/hubs`:**
+  - **Cache MISS:** Queries MongoDB, stores result in `hubs:all` for 60s, and sets `X-Cache: MISS`.
+  - **Cache HIT:** Returns cached hubs directly from memory without querying MongoDB, and sets `X-Cache: HIT`.
+- **Cache Invalidation (`PATCH /api/v1/hubs/:id`):** After an authorized agent successfully toggles a hub, `cache.del('hubs:all')` invalidates the cache (failed/unauthorized updates leave the cache intact).
+
+### 2. Postman / Newman Response-Time Measurement (3 MISS & 3 HIT)
+Measured on `GET http://localhost:5000/api/v1/hubs` using `postman/SwiftParcel-Task-5.postman_collection.json`:
+
+| Request | Cache Status | Response Time (ms) |
+|---|---|---:|
+| MISS 1 | MISS | 6 |
+| MISS 2 | MISS | 5 |
+| MISS 3 | MISS | 4 |
+| Average MISS | MISS | 5.00 |
+| HIT 1 | HIT | 3 |
+| HIT 2 | HIT | 3 |
+| HIT 3 | HIT | 2 |
+| Average HIT | HIT | 2.67 |
+
+Caching reduced the average `GET /api/v1/hubs` response time from `5.00 ms` (MISS) to `2.67 ms` (HIT) by serving hub data from RAM instead of querying MongoDB.
+
+### 3. Event-Driven Asynchronous Processing (`EventEmitter`)
+- **Shared Emitter (`backend/events/parcelEvents.js`):** Exports a single `ParcelEvents` instance extending `EventEmitter`.
+- **Notification Listener (`backend/listeners/notificationListener.js`):** Registered once in `backend/server.js`, listens for `parcel-booked` with `{ trackingId, destinationCity, customerEmail }`, simulates a 2-second SMS dispatch (`setTimeout`, 2000 ms), logs `[NOTIFY] start` and `[NOTIFY] done` with timestamps, and catches errors safely.
+- **Actual Console Execution Order (`POST /api/v1/parcels`):**
+  ```text
+  [NOTIFY] start [2026-12-08T09:49:20.677Z] trackingId=SP17967233606685876 destination=Surat email=customer@swiftparcel.com
+  [POST] [/api/v1/parcels] [201] [12ms]
+  [NOTIFY] done [2026-12-08T09:49:22.687Z] trackingId=SP17967233606685876 destination=Surat email=customer@swiftparcel.com
+  ```
+  The HTTP `201` response and `requestLogger` line complete in `12 ms` before `[NOTIFY] done` runs ~2 seconds later.
+
+### 4. Scaling Analysis (3 Backend Instances Behind a Load Balancer)
+With 3 backend instances behind a load balancer, `node-cache` creates isolated per-instance memory caches where invalidating `hubs:all` on one instance leaves stale data on the other two. Similarly, in-process `EventEmitter` events stay trapped in the originating Node.js process and are lost if that process crashes or restarts. To maintain stateless service design—where API servers hold no local shared state or background jobs—replace `node-cache` with a shared distributed **Redis** cache and replace `EventEmitter` with a durable message broker such as **RabbitMQ** or **Redis Streams** consumed by independent worker processes.

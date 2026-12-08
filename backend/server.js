@@ -10,6 +10,9 @@ const authRoutes = require('./routes/authRoutes');
 const hubRoutes = require('./routes/hubRoutes');
 const parcelRoutes = require('./routes/parcelRoutes');
 
+// TASK 5: Register notification listener once at server startup.
+require('./listeners/notificationListener');
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 

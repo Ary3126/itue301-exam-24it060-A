@@ -15,8 +15,10 @@ const Customer = require('../models/Customer');
 const Hub = require('../models/Hub');
 const Parcel = require('../models/Parcel');
 const { calculateParcelCharge } = require('../services/chargeService');
+const { HUBS_CACHE_TTL_SECONDS } = require('../config/cache');
 const { flushCache, closeCache } = require('../services/cacheService');
-const { recentEventLogs } = require('../services/eventService');
+const parcelEvents = require('../events/parcelEvents');
+const { recentNotificationLogs } = require('../listeners/notificationListener');
 
 describe('SwiftParcel Full-Stack Backend API & Services', () => {
   let customerToken;
@@ -37,7 +39,7 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
     ]);
     await Parcel.syncIndexes();
     flushCache();
-    recentEventLogs.length = 0;
+    recentNotificationLogs.length = 0;
   });
 
   after(async () => {
@@ -251,22 +253,39 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
 
     const missRes = await request(app).get('/api/v1/hubs');
     assert.equal(missRes.status, 200);
+    assert.equal(missRes.headers['x-cache'], 'MISS');
     assert.equal(missRes.body.source, 'database');
 
     const hitRes = await request(app).get('/api/v1/hubs');
     assert.equal(hitRes.status, 200);
+    assert.equal(hitRes.headers['x-cache'], 'HIT');
     assert.equal(hitRes.body.source, 'cache');
+    assert.deepEqual(hitRes.body.data, missRes.body.data);
+    assert.equal(HUBS_CACHE_TTL_SECONDS, 60);
 
+    // Unauthorized hub update does NOT invalidate cache
     const custToggle = await request(app)
       .patch(`/api/v1/hubs/${hubId}`)
       .set('Authorization', `Bearer ${customerToken}`);
     assert.equal(custToggle.status, 403);
 
+    const stillHitRes = await request(app).get('/api/v1/hubs');
+    assert.equal(stillHitRes.headers['x-cache'], 'HIT');
+
+    // Authorized agent update invalidates cache -> next GET is MISS with updated data, then HIT
     const toggleOff = await request(app)
       .patch(`/api/v1/hubs/${hubId}`)
       .set('Authorization', `Bearer ${agentToken}`);
     assert.equal(toggleOff.status, 200);
     assert.equal(toggleOff.body.data.isOperational, false);
+
+    const afterInvalidateMiss = await request(app).get('/api/v1/hubs');
+    assert.equal(afterInvalidateMiss.headers['x-cache'], 'MISS');
+    const updatedHubInList = afterInvalidateMiss.body.data.find((h) => h._id === hubId);
+    assert.equal(updatedHubInList.isOperational, false);
+
+    const afterInvalidateHit = await request(app).get('/api/v1/hubs');
+    assert.equal(afterInvalidateHit.headers['x-cache'], 'HIT');
 
     const toggleOn = await request(app)
       .patch(`/api/v1/hubs/${hubId}`)
@@ -440,5 +459,65 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
       .patch(`/api/v1/parcels/${cancelParcelId}/cancel`)
       .set('Authorization', `Bearer ${customerToken}`);
     assert.equal(repeatCancel.status, 400);
+  });
+
+  it('10. EventEmitter parcel-booked fires once, responds immediately, and logs start -> done (~2s)', async () => {
+    assert.equal(parcelEvents.listenerCount('parcel-booked'), 1);
+
+    let emittedCount = 0;
+    let capturedPayload = null;
+    const spyListener = (payload) => {
+      emittedCount += 1;
+      capturedPayload = payload;
+    };
+    parcelEvents.once('parcel-booked', spyListener);
+
+    const t0 = Date.now();
+    const res = await request(app)
+      .post('/api/v1/parcels')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        originHubId: hubId,
+        destinationCity: 'Bhavnagar',
+        weightKg: 2,
+        serviceType: 'express',
+      });
+    const elapsedHttpMs = Date.now() - t0;
+
+    assert.equal(res.status, 201);
+    // HTTP response returns immediately without waiting for the 2000ms notification delay
+    assert.ok(elapsedHttpMs < 1000, `Expected <1000ms, got ${elapsedHttpMs}ms`);
+    assert.equal(emittedCount, 1);
+    assert.equal(capturedPayload.trackingId, res.body.data.trackingId);
+    assert.equal(capturedPayload.destinationCity, 'Bhavnagar');
+    assert.equal(capturedPayload.customerEmail, 'customer1@swiftparcel.test');
+
+    // Start log exists immediately, done log does NOT exist yet
+    const startLog = recentNotificationLogs.find(
+      (l) => l.phase === 'start' && l.trackingId === res.body.data.trackingId
+    );
+    assert.ok(startLog);
+    assert.equal(
+      recentNotificationLogs.some(
+        (l) => l.phase === 'done' && l.trackingId === res.body.data.trackingId
+      ),
+      false
+    );
+
+    // Wait ~2.1s for simulated SMS notification completion
+    await new Promise((resolve) => setTimeout(resolve, 2150));
+    const doneLog = recentNotificationLogs.find(
+      (l) => l.phase === 'done' && l.trackingId === res.body.data.trackingId
+    );
+    assert.ok(doneLog);
+
+    const delayMs = new Date(doneLog.timestamp).getTime() - new Date(startLog.timestamp).getTime();
+    assert.ok(delayMs >= 1900, `Expected ~2000ms delay, got ${delayMs}ms`);
+
+    // Invalid payload / error event does not crash the server
+    assert.doesNotThrow(() => {
+      parcelEvents.emit('parcel-booked', null);
+      parcelEvents.emit('error', new Error('Simulated listener error'));
+    });
   });
 });
