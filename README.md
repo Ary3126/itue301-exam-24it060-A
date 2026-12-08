@@ -244,3 +244,28 @@ Command: `cd backend && npm test` (`node --test tests/api.test.js`)
 - **Key Components:** `ParcelCard` (presentational with colour-mapped status pills, `EXPRESS` badge, conditional `Cancel` button), `NavBar` (`Link` navigation), `ProtectedRoute`, and `AuthContext` (`{ customer, token, role }`).
 - **Build Verification:** `cd frontend && npm run build` succeeded in `2.12s` with `dist/assets/AgentPanel-CcYZYLpb.js` (`1252` bytes) emitted as a separate chunk.
 - **Runtime Verification:** Live frontend (`http://localhost:5173/` -> `200 OK`) and live login API (`POST /api/v1/auth/login` -> `200 OK` with JWT for `customer`, `agent`, and `admin` roles) verified; Chrome DevTools UI automation was skipped because remote debugging was not enabled on Chrome.
+
+
+---
+
+## Task 2 Completion — API Consumption, Lazy Loading and Measured Performance
+- **Report:** [report/task-2.md](report/task-2.md)
+- **API Base URL:** Configured via `VITE_API_URL=http://localhost:5000/api/v1` in `frontend/.env` (`frontend/src/services/api.js` attaches `Authorization: Bearer <token>`).
+- **Endpoints Used:**
+  - `GET /api/v1/parcels/my` — Fetch customer parcels (`loading`, `error`, `parcels` states + HTTP `401` logout/redirect).
+  - `PATCH /api/v1/parcels/:id/cancel` — Atomic cancellation by MongoDB `_id`, updating single parcel in React state without full re-fetch.
+  - `POST /api/v1/parcels` — Book parcel using backend-calculated charge and display server-generated `trackingId`.
+  - `GET /api/v1/hubs` — Populate operational origin hubs in `BookParcelPage`.
+- **Status Filtering:** Client-side `filteredParcels` derived during render (`All`, `booked`, `in-transit`, `out-for-delivery`, `delivered`, `cancelled`) with zero extra API calls.
+- **AgentPanel Lazy Loading:** `React.lazy()` + `Suspense` fallback `"Loading agent tools..."`; non-`agent` roles redirect to `/my-parcels`.
+
+### Before / After Lazy Loading Bundle Measurement
+| Build Variant | Main JS Bundle | Separate `AgentPanel` Chunk |
+| :--- | :--- | :--- |
+| **BEFORE** lazy loading | `dist/assets/index-wKd4XbwF.js` (`336.96 kB`, gzip `109.78 kB`) | None |
+| **AFTER** lazy loading | `dist/assets/index-B2eBZ6Wm.js` (`337.67 kB`, gzip `110.20 kB`) | `dist/assets/AgentPanel-CNTrRT24.js` (`0.57 kB`, gzip `0.31 kB`) |
+
+### Task 2 Test Results & Screenshots
+- **Backend Tests (`cd backend && npm test`):** **9 passed, 0 failed** (`1793.16 ms`), including `PATCH /api/v1/parcels/:id/cancel` (`200`/`403`/`409`).
+- **Frontend Build (`cd frontend && npm run build`):** **PASS** (`1.56s`, `110` modules).
+- **Screenshots:** Folder `report/screenshots/task-2/` created; manual Chrome DevTools screenshots pending (Chrome remote debugging not enabled in environment).

@@ -7,9 +7,10 @@ const authorize = require('../middleware/authorize');
 // All parcel routes require valid JWT authentication
 router.use(authGuard);
 
-// TASK 2 & TASK 3: Customer parcel booking & personal parcel listing
+// TASK 2 & TASK 3: Customer parcel booking, personal parcel listing & cancellation
 router.post('/', parcelController.bookParcel);
 router.get('/my', parcelController.getMyParcels);
+router.patch('/:id/cancel', parcelController.cancelParcel);
 
 // TASK 3: Agent/Admin routes for managing parcel deliveries
 router.get('/', authorize('agent', 'admin'), parcelController.getAllParcels);

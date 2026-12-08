@@ -6,8 +6,8 @@ import LoginPage from './pages/LoginPage';
 import BookParcelPage from './pages/BookParcelPage';
 import MyParcelsPage from './pages/MyParcelsPage';
 
-// TASK 1: Lazy-loaded AgentPanel.
-// Dynamically imported so Vite emits a separate production JS chunk for /agent.
+// TASK 2: Lazy-loaded AgentPanel with Suspense.
+// Dynamically imported so Vite emits a separate JS chunk downloaded only when /agent is visited.
 const AgentPanel = React.lazy(() => import('./pages/AgentPanel'));
 
 // TASK 1: Client-side routing.
@@ -42,7 +42,7 @@ export default function App() {
             element={
               <ProtectedRoute requiredRole="agent">
                 <Suspense
-                  fallback={<div className="container loading-state">Loading Agent Panel...</div>}
+                  fallback={<div className="container loading-state">Loading agent tools...</div>}
                 >
                   <AgentPanel />
                 </Suspense>

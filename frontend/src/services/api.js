@@ -35,6 +35,7 @@ export const hubAPI = {
 export const parcelAPI = {
   bookParcel: (parcelData) => api.post('/parcels', parcelData),
   getMyParcels: () => api.get('/parcels/my'),
+  cancelParcel: (id) => api.patch(`/parcels/${id}/cancel`),
   trackParcel: (trackingId) => api.get(`/parcels/${encodeURIComponent(trackingId)}`),
   getAllParcels: () => api.get('/parcels'),
   updateParcelStatus: (id, status, expectedStatus) =>

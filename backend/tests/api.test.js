@@ -264,4 +264,38 @@ describe('SwiftParcel Full-Stack Backend API & Services', () => {
       .send({ status: 'delivered', expectedStatus: 'in-transit' });
     assert.equal(skipUpdate.status, 409);
   });
+
+  it('9. Customer can cancel own booked parcel via PATCH /api/v1/parcels/:id/cancel', async () => {
+    // Book a fresh parcel to cancel
+    const bookRes = await request(app)
+      .post('/api/v1/parcels')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        originHubId: hubId,
+        destinationCity: 'Rajkot',
+        weightKg: 1,
+        serviceType: 'standard',
+      });
+    assert.equal(bookRes.status, 201);
+    const cancelParcelId = bookRes.body.data._id;
+
+    // Another customer cannot cancel it -> 403
+    const otherCancel = await request(app)
+      .patch(`/api/v1/parcels/${cancelParcelId}/cancel`)
+      .set('Authorization', `Bearer ${otherCustomerToken}`);
+    assert.equal(otherCancel.status, 403);
+
+    // Owner cancels booked parcel -> 200
+    const cancelRes = await request(app)
+      .patch(`/api/v1/parcels/${cancelParcelId}/cancel`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelRes.body.data.status, 'cancelled');
+
+    // Re-cancelling an already cancelled parcel -> 409 Conflict
+    const repeatCancel = await request(app)
+      .patch(`/api/v1/parcels/${cancelParcelId}/cancel`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    assert.equal(repeatCancel.status, 409);
+  });
 });

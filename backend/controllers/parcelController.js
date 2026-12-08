@@ -269,3 +269,49 @@ exports.updateParcelStatus = async (req, res, next) => {
     return next(error);
   }
 };
+
+/**
+ * TASK 2: Cancel a booked parcel belonging to the authenticated customer.
+ * Uses an atomic conditional update so only 'booked' parcels owned by req.user.id can be cancelled.
+ */
+exports.cancelParcel = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    const updatedParcel = await Parcel.findOneAndUpdate(
+      { _id: id, customerId: req.user.id, status: 'booked' },
+      { $set: { status: 'cancelled' } },
+      { returnDocument: 'after', runValidators: true }
+    ).populate('originHubId', 'name city pincode');
+
+    if (!updatedParcel) {
+      const existing = await Parcel.findById(id);
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          message: 'Parcel not found.',
+        });
+      }
+
+      if (existing.customerId.toString() !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied. You can only cancel your own parcels.',
+        });
+      }
+
+      return res.status(409).json({
+        success: false,
+        message: `Parcel cannot be cancelled because its status is '${existing.status}'.`,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Parcel cancelled successfully.',
+      data: updatedParcel,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
